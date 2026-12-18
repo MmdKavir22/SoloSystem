@@ -42,13 +42,21 @@ jobs:
       - name: Decode signing key
         run: base64 --decode app/release.jks.b64 > app/release.jks
 
-      - name: Build signed release APK
+      - name: Build APKs (release + debug, same signature)
         run: |
-          gradle assembleRelease \
+          gradle assembleRelease assembleDebug \
             -PappVersion="$VERSION" \
             -PappCode="${{ github.run_number }}" \
             -PrepoSlug="${{ github.repository }}"
           mv app/build/outputs/apk/release/app-release.apk SoloSystem-v$VERSION.apk
+          mv app/build/outputs/apk/debug/app-debug.apk SoloSystem-v$VERSION-debug.apk
+          ls -l *.apk
+
+      - name: Verify APK
+        run: |
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/apksigner verify --verbose --print-certs SoloSystem-v$VERSION.apk
+          $BT/aapt dump badging SoloSystem-v$VERSION.apk | head -5
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

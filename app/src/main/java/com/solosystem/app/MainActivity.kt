@@ -440,7 +440,7 @@ class MainActivity : Activity() {
                 var apkUrl: String? = null
                 for (i in 0 until assets.length()) {
                     val a = assets.getJSONObject(i)
-                    if (a.getString("name").endsWith(".apk")) {
+                    if (a.getString("name").endsWith(".apk") && !a.getString("name").contains("debug")) {
                         apkUrl = a.getString("browser_download_url")
                         break
                     }
