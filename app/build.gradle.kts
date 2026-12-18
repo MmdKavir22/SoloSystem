@@ -25,9 +25,9 @@ android {
     signingConfigs {
         create("release") {
             storeFile = file("release.jks")
-            storePassword = "solosystem123"
-            keyAlias = "solo"
-            keyPassword = "solosystem123"
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: ""
+            keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "solo"
+            keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: ""
         }
     }
 

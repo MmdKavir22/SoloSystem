@@ -36,13 +36,15 @@ class Quest(val key: String, val title: String, val unit: String, val target: Fl
 
 class MainActivity : Activity() {
 
-    private val bg = Color.parseColor("#050A18")
-    private val cardBg = Color.parseColor("#0B1630")
-    private val border = Color.parseColor("#2E7BFF")
-    private val textColor = Color.parseColor("#CFE6FF")
-    private val accent = Color.parseColor("#4FC3F7")
-    private val warn = Color.parseColor("#FF5252")
-    private val good = Color.parseColor("#69F0AE")
+    private val bg = Color.parseColor("#050B19")
+    private val cardBg = Color.parseColor("#101D35")
+    private val border = Color.parseColor("#24496D")
+    private val textColor = Color.parseColor("#A9BCD3")
+    private val accent = Color.parseColor("#32C8F2")
+    private val warn = Color.parseColor("#FF657A")
+    private val good = Color.parseColor("#42E6A4")
+    private val muted = Color.parseColor("#71849F")
+    private var selectedTab = "overview"
 
     private lateinit var prefs: SharedPreferences
     private val ui = Handler(Looper.getMainLooper())
@@ -51,6 +53,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = bg
+        window.navigationBarColor = Color.parseColor("#080D1D")
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         prefs = getSharedPreferences("solo", Context.MODE_PRIVATE)
         checkNewDay()
         render()
@@ -176,7 +181,7 @@ class MainActivity : Activity() {
         c.setPadding(dp(14), dp(14), dp(14), dp(14))
         val gd = GradientDrawable()
         gd.setColor(cardBg)
-        gd.cornerRadius = dp(10).toFloat()
+        gd.cornerRadius = dp(18).toFloat()
         gd.setStroke(dp(1), border)
         c.background = gd
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -214,89 +219,186 @@ class MainActivity : Activity() {
 
     private fun fmt(v: Float): String = if (v % 1f == 0f) v.toInt().toString() else String.format(Locale.US, "%.1f", v)
 
+    private fun sectionTitle(title: String, subtitle: String = "") : LinearLayout {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(2), dp(12), dp(2), dp(10)) }
+        box.addView(tv(title.uppercase(Locale.getDefault()), 12f, accent, true))
+        if (subtitle.isNotEmpty()) box.addView(tv(subtitle, 12f, muted))
+        return box
+    }
+
+    private fun metricCard(label: String, value: String, symbol: String, color: Int): LinearLayout {
+        val c = card()
+        c.orientation = LinearLayout.VERTICAL
+        c.setPadding(dp(14), dp(13), dp(14), dp(13))
+        c.addView(tv(symbol, 20f, color, true))
+        c.addView(tv(label.uppercase(Locale.getDefault()), 10f, muted, true).apply { setPadding(0, dp(7), 0, dp(3)) })
+        c.addView(tv(value, 22f, Color.WHITE, true))
+        return c
+    }
+
+    private fun metricRow(root: LinearLayout, left: LinearLayout, right: LinearLayout) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(4), 0, dp(4), dp(2)) }
+        row.addView(left, lp)
+        row.addView(right, lp)
+        root.addView(row)
+    }
+
+    private fun tabButton(label: String, key: String) : Button {
+        val active = selectedTab == key
+        val b = Button(this)
+        b.text = label
+        b.textSize = 11f
+        b.isAllCaps = false
+        b.setTextColor(if (active) Color.WHITE else muted)
+        b.setPadding(dp(4), 0, dp(4), 0)
+        b.background = GradientDrawable().apply {
+            setColor(if (active) Color.parseColor("#1556A5") else Color.TRANSPARENT)
+            cornerRadius = dp(12).toFloat()
+            if (active) setStroke(dp(1), Color.parseColor("#287BD0"))
+        }
+        b.setOnClickListener { selectedTab = key; render() }
+        return b
+    }
+
     private fun render() {
         val scroll = ScrollView(this)
         scroll.setBackgroundColor(bg)
-        scroll.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        val root = LinearLayout(this)
-        root.orientation = LinearLayout.VERTICAL
-        root.setPadding(dp(16), dp(32), dp(16), dp(24))
+        scroll.isFillViewport = true
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(28), dp(16), dp(28))
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
         scroll.addView(root)
 
-        // Header
-        val header = tv("[ سیستم ]", 22f, accent, true)
-        header.gravity = Gravity.CENTER
-        root.addView(header)
-        val sub = tv("شما به عنوان بازیکن انتخاب شدید", 13f)
-        sub.gravity = Gravity.CENTER
-        sub.setPadding(0, dp(4), 0, dp(16))
-        root.addView(sub)
+        // System identity / player header
+        val eyebrow = tv("S O L O   S Y S T E M", 11f, accent, true).apply { gravity = Gravity.CENTER }
+        root.addView(eyebrow)
+        root.addView(tv("پنل وضعیت بازیکن", 23f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(7), 0, dp(3))
+        })
+        root.addView(tv("هر روز قوی‌تر از دیروز", 12f, muted).apply {
+            gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(20))
+        })
 
-        // Player card
-        val p = card()
-        p.addView(tv("سطح ${level()}   |   رتبه ${rank()}", 20f, Color.WHITE, true))
-        p.addView(tv("XP: ${xp()} / ${xpNeeded()}", 13f))
-        p.addView(bar(xp().toFloat() / xpNeeded(), accent))
-        p.addView(tv("روزهای پشت سر هم: ${streak()}   |   مأموریت‌های کامل: ${prefs.getInt("total", 0)}", 13f))
-        root.addView(p)
-
-        // Penalty banner
-        if (prefs.getBoolean("penalty", false)) {
-            val w = card()
-            w.addView(tv("[ هشدار ] دیروز مأموریت رو کامل نکردی. پنالتی: ۳۰- XP و ریست روزهای پشت سر هم.", 13f, warn, true))
-            root.addView(w)
-        }
-
-        // Quest card
-        val qc = card()
-        qc.addView(tv("[ مأموریت روزانه ]", 17f, accent, true))
-        qc.addView(tv(if (done()) "مأموریت امروز کامل شده. فردا برگرد." else "برای رشد باید کامل بشه. پنالتی داره اگه شکست بخوری!", 12f, if (done()) good else textColor))
-        for (q in quests()) {
-            val cur = prefs.getFloat("p_${q.key}", 0f)
-            val row = LinearLayout(this)
-            row.orientation = LinearLayout.VERTICAL
-            row.setPadding(0, dp(12), 0, 0)
-            row.addView(tv("${q.title}: ${fmt(cur)} / ${fmt(q.target)} ${q.unit}", 15f, if (cur >= q.target) good else Color.WHITE, true))
-            row.addView(bar(cur / q.target, if (cur >= q.target) good else border))
-            if (!done() && cur < q.target) {
-                val btns = LinearLayout(this)
-                btns.orientation = LinearLayout.HORIZONTAL
-                val lp = LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(3), 0, dp(3), 0) }
-                btns.addView(smallButton("+${fmt(q.step)}", border) { addProgress(q, q.step) }, lp)
-                btns.addView(smallButton("تکمیل", Color.parseColor("#1B8A5A")) { addProgress(q, q.target) }, lp)
-                row.addView(btns)
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#0C172B")); cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), Color.parseColor("#1B3452"))
             }
-            qc.addView(row)
         }
-        root.addView(qc)
+        val navLp = LinearLayout.LayoutParams(0, dp(46), 1f).apply { setMargins(dp(3), 0, dp(3), 0) }
+        nav.addView(tabButton("نمای کلی", "overview"), navLp)
+        nav.addView(tabButton("مأموریت‌ها", "quests"), navLp)
+        nav.addView(tabButton("وضعیت", "stats"), navLp)
+        root.addView(nav)
 
-        // Stats card
-        val sc = card()
-        sc.addView(tv("[ وضعیت ]", 17f, accent, true))
-        sc.addView(tv("امتیاز قابل خرج: ${points()}", 13f, if (points() > 0) good else textColor))
-        val stats = listOf("str" to "قدرت (STR)", "agi" to "چابکی (AGI)", "vit" to "جان (VIT)", "end" to "استقامت (END)")
-        for ((k, name) in stats) {
-            val r = LinearLayout(this)
-            r.orientation = LinearLayout.HORIZONTAL
-            r.gravity = Gravity.CENTER_VERTICAL
-            r.setPadding(0, dp(6), 0, 0)
-            val label = tv("$name: ${prefs.getInt(k, 10)}", 15f, Color.WHITE)
-            r.addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            if (points() > 0) {
-                r.addView(smallButton("+", border) { addStat(k) }, LinearLayout.LayoutParams(dp(56), dp(40)))
+        when (selectedTab) {
+            "quests" -> {
+                root.addView(sectionTitle("DAILY QUESTS", "مأموریت‌های امروزت را تکمیل کن"))
+                val qc = card()
+                qc.addView(tv(if (done()) "تمام مأموریت‌ها با موفقیت انجام شدند." else "برای دریافت پاداش روزانه، همه مأموریت‌ها را کامل کن.", 13f, if (done()) good else textColor, true))
+                qc.addView(tv("پاداش تکمیل کامل: ${50 + level() * 10} XP", 12f, accent).apply { setPadding(0, dp(5), 0, dp(8)) })
+                for (q in quests()) {
+                    val cur = prefs.getFloat("p_${q.key}", 0f)
+                    val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(13), 0, dp(4)) }
+                    val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                    titleRow.addView(tv(q.title, 15f, Color.WHITE, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    titleRow.addView(tv("${fmt(cur)} / ${fmt(q.target)} ${q.unit}", 12f, if (cur >= q.target) good else accent, true))
+                    row.addView(titleRow)
+                    row.addView(bar(cur / q.target, if (cur >= q.target) good else accent))
+                    if (!done() && cur < q.target) {
+                        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                        val actionLp = LinearLayout.LayoutParams(0, dp(43), 1f).apply { setMargins(dp(3), dp(5), dp(3), 0) }
+                        actions.addView(smallButton("+ ${fmt(q.step)}", Color.parseColor("#1556A5")) { addProgress(q, q.step) }, actionLp)
+                        actions.addView(smallButton("تکمیل مأموریت", Color.parseColor("#147B61")) { addProgress(q, q.target) }, actionLp)
+                        row.addView(actions)
+                    } else if (cur >= q.target) row.addView(tv("✓ تکمیل شد", 11f, good, true))
+                    qc.addView(row)
+                }
+                root.addView(qc)
+                if (prefs.getBoolean("penalty", false)) {
+                    val warning = card()
+                    warning.addView(tv("هشدار سیستم", 14f, warn, true))
+                    warning.addView(tv("دیروز مأموریت کامل نشد؛ ۳۰ XP کسر و Streak صفر شد.", 12f, textColor))
+                    root.addView(warning)
+                }
             }
-            sc.addView(r)
+            "stats" -> {
+                root.addView(sectionTitle("PLAYER ATTRIBUTES", "امتیازها را برای ارتقای توانایی‌ها خرج کن"))
+                val pointsCard = card()
+                pointsCard.addView(tv("امتیازهای آزاد", 12f, muted, true))
+                pointsCard.addView(tv("${points()} PTS", 27f, accent, true))
+                root.addView(pointsCard)
+                val stats = listOf("str" to "قدرت · STR", "agi" to "چابکی · AGI", "vit" to "جان · VIT", "end" to "استقامت · END")
+                for ((k, name) in stats) {
+                    val c = card()
+                    val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                    line.addView(tv(name, 14f, Color.WHITE, true), LinearLayout.LayoutParams(0, dp(42), 1f))
+                    line.addView(tv(prefs.getInt(k, 10).toString(), 20f, accent, true).apply { gravity = Gravity.CENTER })
+                    if (points() > 0) line.addView(smallButton("+1", Color.parseColor("#1556A5")) { addStat(k) })
+                    c.addView(line); root.addView(c)
+                }
+                root.addView(sectionTitle("SYSTEM UPDATE", "مدیریت نسخه برنامه"))
+                val uc = card()
+                uc.addView(tv("نسخه فعلی  ${BuildConfig.VERSION_NAME}", 13f, textColor))
+                val ub = smallButton("بررسی بروزرسانی", Color.parseColor("#5639B8")) { checkUpdate() }
+                updateButton = ub
+                uc.addView(ub, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(10) })
+                root.addView(uc)
+            }
+            else -> {
+                root.addView(sectionTitle("PLAYER OVERVIEW", "خلاصه وضعیت و پیشرفت فعلی"))
+                val hero = card()
+                hero.setPadding(dp(18), dp(18), dp(18), dp(18))
+                hero.addView(tv("PLAYER LEVEL", 10f, accent, true))
+                val heroLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                heroLine.addView(tv("${level()}", 48f, Color.WHITE, true), LinearLayout.LayoutParams(0, dp(62), 1f))
+                val rankBox = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                    setPadding(dp(18), dp(8), dp(18), dp(8))
+                    background = GradientDrawable().apply { setColor(Color.parseColor("#172A45")); cornerRadius = dp(12).toFloat(); setStroke(dp(1), Color.parseColor("#41678B")) }
+                }
+                rankBox.addView(tv("RANK", 9f, muted, true))
+                rankBox.addView(tv("${rank()}-RANK", 17f, Color.WHITE, true))
+                heroLine.addView(rankBox); hero.addView(heroLine)
+                hero.addView(tv("تجربه: ${xp()} / ${xpNeeded()} XP", 12f, textColor))
+                hero.addView(bar(xp().toFloat() / xpNeeded(), accent))
+                hero.addView(tv("${points()} امتیاز آزاد برای ارتقای ویژگی‌ها", 11f, muted))
+                root.addView(hero)
+
+                root.addView(sectionTitle("SYSTEM METRICS", "آمار کلی بازیکن"))
+                metricRow(root, metricCard("Current XP", xp().toString(), "✦", Color.parseColor("#5C9DFF")), metricCard("Daily Streak", streak().toString(), "🔥", Color.parseColor("#FFAD55")))
+                metricRow(root, metricCard("Completed", prefs.getInt("total", 0).toString(), "✓", good), metricCard("Free Points", points().toString(), "◆", accent))
+
+                root.addView(sectionTitle("TODAY'S QUESTS", "پیشرفت مأموریت‌های امروز"))
+                val qc = card()
+                val completedCount = quests().count { prefs.getFloat("p_${it.key}", 0f) >= it.target }
+                qc.addView(tv("$completedCount از ${quests().size} مأموریت تکمیل شده", 13f, Color.WHITE, true))
+                qc.addView(bar(completedCount.toFloat() / quests().size, good))
+                for (q in quests()) {
+                    val cur = prefs.getFloat("p_${q.key}", 0f)
+                    val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(3)) }
+                    line.addView(tv(q.title, 13f, textColor), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    line.addView(tv("${fmt(cur)} / ${fmt(q.target)}", 12f, if (cur >= q.target) good else muted, true))
+                    qc.addView(line)
+                }
+                root.addView(qc)
+                if (prefs.getBoolean("penalty", false)) {
+                    val warning = card(); warning.addView(tv("⚠ هشدار سیستم", 13f, warn, true)); warning.addView(tv("دیروز مأموریت کامل نشد؛ ۳۰ XP کسر شد.", 12f, textColor)); root.addView(warning)
+                }
+                val go = smallButton("رفتن به مأموریت‌های روزانه  ←", Color.parseColor("#1556A5")) { selectedTab = "quests"; render() }
+                root.addView(go, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(4) })
+            }
         }
-        root.addView(sc)
 
-        // Update card
-        val uc = card()
-        uc.addView(tv("نسخه برنامه: ${BuildConfig.VERSION_NAME}", 13f))
-        val ub = smallButton("بررسی و نصب بروزرسانی", Color.parseColor("#6A3DE8")) { checkUpdate() }
-        updateButton = ub
-        uc.addView(ub, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(8) })
-        root.addView(uc)
-
+        root.addView(tv("SOLO SYSTEM  •  KEEP MOVING FORWARD", 9f, muted, true).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(24), 0, dp(8))
+        })
         setContentView(scroll)
     }
 
