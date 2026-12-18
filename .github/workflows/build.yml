@@ -39,6 +39,9 @@ jobs:
           VERSION="${VERSION#v}"
           echo "VERSION=$VERSION" >> $GITHUB_ENV
 
+      - name: Decode signing key
+        run: base64 --decode app/release.jks.b64 > app/release.jks
+
       - name: Build signed release APK
         run: |
           gradle assembleRelease \
