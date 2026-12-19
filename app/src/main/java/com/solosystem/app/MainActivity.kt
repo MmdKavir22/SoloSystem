@@ -11,12 +11,17 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
+import android.text.InputType
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
+import com.solosystem.app.coach.ChatMsg
+import com.solosystem.app.coach.CoachConfig
+import com.solosystem.app.coach.GeminiClient
 import com.solosystem.app.data.GameRepository
 import com.solosystem.app.theme.AppThemeId
 import com.solosystem.app.theme.AppThemeTokens
@@ -38,6 +43,7 @@ class MainActivity : Activity() {
         const val TAB_OVERVIEW = "overview"
         const val TAB_QUESTS = "quests"
         const val TAB_STATS = "stats"
+        const val TAB_COACH = "coach"
         const val TAB_SETTINGS = "settings"
         const val STATE_SELECTED_TAB = "selected_tab"
     }
@@ -67,11 +73,18 @@ class MainActivity : Activity() {
     private var currentDownloadPct: Int? = null
     private var activeDialog: Dialog? = null
 
+    private lateinit var coachCfg: CoachConfig
+    private var coachMessages: MutableList<ChatMsg> = mutableListOf()
+    private var coachBusy = false
+    private var showCoachConfig = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         selectedTab = savedInstanceState?.getString(STATE_SELECTED_TAB) ?: TAB_OVERVIEW
         repo = GameRepository(this)
+        coachCfg = CoachConfig(this)
+        coachMessages = coachCfg.loadMessages()
         currentThemeId = ThemeManager.getThemeId(this)
         tokens = ThemeCatalog.get(currentThemeId)
         ambientEffectsEnabled = ThemeManager.isAmbientEffectsEnabled(this)
@@ -408,6 +421,7 @@ class MainActivity : Activity() {
     private fun screenTitleFa(tab: String): String = when (tab) {
         TAB_QUESTS -> "مأموریت‌های روزانه"
         TAB_STATS -> "ویژگی‌های بازیکن"
+        TAB_COACH -> "مربی هوشمند"
         TAB_SETTINGS -> "تنظیمات و ظاهر"
         else -> "پنل وضعیت بازیکن"
     }
@@ -441,6 +455,7 @@ class MainActivity : Activity() {
             Triple(TAB_OVERVIEW, "نمای کلی", GlassIconType.OVERVIEW),
             Triple(TAB_QUESTS, "مأموریت‌ها", GlassIconType.QUESTS),
             Triple(TAB_STATS, "وضعیت", GlassIconType.STATS),
+            Triple(TAB_COACH, "مربی", GlassIconType.BOLT),
             Triple(TAB_SETTINGS, "تنظیمات", GlassIconType.SETTINGS)
         )
 
@@ -514,6 +529,7 @@ class MainActivity : Activity() {
         when (selectedTab) {
             TAB_QUESTS -> buildQuestsScreen()
             TAB_STATS -> buildStatsScreen()
+            TAB_COACH -> buildCoachScreen()
             TAB_SETTINGS -> buildSettingsScreen()
             else -> buildOverviewScreen()
         }
@@ -1020,6 +1036,230 @@ class MainActivity : Activity() {
     }
 
     // ---------- Screen 4: Settings (Theme Switcher + Visual Performance + Updater) ----------
+
+
+    // ---------- Screen: AI Coach (Gemini via Cloudflare Worker) ----------
+
+    private fun fmtNum(v: Float): String =
+        if (v % 1f == 0f) v.toInt().toString() else String.format(java.util.Locale.US, "%.1f", v)
+
+    private fun coachSystemPrompt(): String {
+        val stats = repo.attributes.joinToString("، ") { "${it.titleFa}(${it.code})=${repo.statValue(it.key)}" }
+        val quests = repo.quests().joinToString("؛ ") {
+            "${it.title}: ${fmtNum(repo.questProgress(it.key))} از ${fmtNum(it.target)} ${it.unit}"
+        }
+        return "تو «سیستم» و مربی تناسب اندام بازیکن در یک برنامه‌ی الهام‌گرفته از Solo Leveling هستی. " +
+            "همیشه فارسی، کوتاه، مشخص و انگیزشی جواب بده و لحنت کمی شبیه سیستم بازی باشه. " +
+            "فقط درباره‌ی ورزش، تمرین، تغذیه‌ی عمومی، ریکاوری و انگیزه کمک کن. " +
+            "مشاوره‌ی پزشکی نده؛ اگه کسی از درد شدید، سرگیجه یا آسیب گفت، بگو تمرین رو قطع کنه و به پزشک مراجعه کنه. " +
+            "اطلاعات بازیکن: سطح ${repo.level()}، رتبه ${repo.rank()}، XP ${repo.xp()}/${repo.xpNeeded()}، " +
+            "روزهای پشت سر هم ${repo.streak()}. ویژگی‌ها: $stats. مأموریت امروز: $quests."
+    }
+
+    private fun styledEdit(hint: String, initial: String, secret: Boolean = false): EditText {
+        return EditText(this).apply {
+            setText(initial)
+            this.hint = hint
+            textSize = 14f
+            setTextColor(tokens.textPrimary)
+            setHintTextColor(tokens.textMuted)
+            setSingleLine(true)
+            textDirection = View.TEXT_DIRECTION_LTR
+            inputType = if (secret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            val pad = GlassUi.dp(context, 12)
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable().apply {
+                setColor(tokens.badgeFill)
+                cornerRadius = GlassUi.dpF(context, 12f)
+                setStroke(maxOf(1, GlassUi.dp(context, 1)), tokens.badgeBorder)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = GlassUi.dp(context, 8) }
+        }
+    }
+
+    private fun buildCoachConfigCard() {
+        contentContainer.addView(sectionHeader("CONNECTION", "آدرس Worker کلودفلر و توکن برنامه (کلید Gemini فقط داخل Worker می‌مونه)"))
+        val card = GlassUi.glassCard(this, tokens)
+        val url = styledEdit("https://your-worker.example.com", coachCfg.workerUrl)
+        val token = styledEdit("APP_TOKEN", coachCfg.token, secret = true)
+        val model = styledEdit("gemini-2.5-flash", coachCfg.model)
+        card.addView(tv("آدرس Worker", 12f, tokens.textSecondary))
+        card.addView(url)
+        card.addView(tv("توکن برنامه", 12f, tokens.textSecondary))
+        card.addView(token)
+        card.addView(tv("نام مدل", 12f, tokens.textSecondary))
+        card.addView(model)
+        card.addView(GlassUi.glassButton(this, tokens, "ذخیره", ButtonStyle.PRIMARY) {
+            coachCfg.workerUrl = url.text.toString()
+            coachCfg.token = token.text.toString()
+            coachCfg.model = model.text.toString()
+            showCoachConfig = false
+            renderActiveScreen(false)
+        })
+        contentContainer.addView(card)
+    }
+
+    private fun coachBubble(msg: ChatMsg): TextView {
+        val user = msg.fromUser
+        return TextView(this).apply {
+            text = msg.text
+            textSize = 14f
+            setTextIsSelectable(true)
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+            setTextColor(if (user) tokens.textOnAccent else tokens.textPrimary)
+            val pad = GlassUi.dp(context, 12)
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable().apply {
+                setColor(if (user) tokens.accentPrimary else tokens.badgeFill)
+                cornerRadius = GlassUi.dpF(context, 14f)
+                if (!user) setStroke(maxOf(1, GlassUi.dp(context, 1)), tokens.badgeBorder)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = if (user) Gravity.START else Gravity.END
+                bottomMargin = GlassUi.dp(context, 8)
+                marginStart = GlassUi.dp(context, if (user) 0 else 28)
+                marginEnd = GlassUi.dp(context, if (user) 28 else 0)
+            }
+        }
+    }
+
+    private fun sendCoachMessage(text: String, list: LinearLayout) {
+        val clean = text.trim()
+        if (clean.isEmpty() || coachBusy) return
+        coachBusy = true
+        val mine = ChatMsg(true, clean)
+        coachMessages.add(mine)
+        coachCfg.saveMessages(coachMessages)
+        list.addView(coachBubble(mine))
+        val typing = coachBubble(ChatMsg(false, "در حال فکر کردن..."))
+        list.addView(typing)
+        scrollView.post { scrollView.fullScroll(View.FOCUS_DOWN) }
+
+        GeminiClient.ask(coachCfg, coachSystemPrompt(), coachMessages.toList()) { reply, error ->
+            coachBusy = false
+            list.removeView(typing)
+            if (reply != null) {
+                val m = ChatMsg(false, reply)
+                coachMessages.add(m)
+                coachCfg.saveMessages(coachMessages)
+                list.addView(coachBubble(m))
+                scrollView.post { scrollView.fullScroll(View.FOCUS_DOWN) }
+            } else if (!isFinishing) {
+                bannerController.show(
+                    tokens = tokens,
+                    title = "خطا در مربی",
+                    message = error ?: "نامشخص",
+                    icon = GlassIconType.WARNING,
+                    isWarning = true
+                )
+            }
+        }
+    }
+
+    private fun buildCoachScreen() {
+        contentContainer.addView(sectionHeader("AI COACH", "مربی هوشمند Gemini؛ برنامه‌ی تمرین، نکته و انگیزه"))
+
+        if (!coachCfg.isReady() || showCoachConfig) {
+            buildCoachConfigCard()
+            if (!coachCfg.isReady()) return
+        }
+
+        val card = GlassUi.glassCard(this, tokens)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (coachMessages.isEmpty()) {
+            list.addView(coachBubble(ChatMsg(false, "سلام بازیکن! من مربی سیستم هستم. درباره‌ی تمرین امروز، برنامه یا ریکاوری هر چی می‌خوای بپرس.")))
+        } else {
+            for (m in coachMessages) list.addView(coachBubble(m))
+        }
+        card.addView(list)
+
+        val chips = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        val quick = listOf("برنامه تمرین امروز" to "با توجه به سطح و مأموریت امروزم یه برنامه‌ی تمرین کوتاه بده",
+            "نکته برای رشد" to "چطور سریع‌تر قوی بشم؟ ۳ نکته‌ی کاربردی بگو")
+        for ((label, q) in quick) {
+            chips.addView(
+                GlassUi.glassButton(this, tokens, label, ButtonStyle.SECONDARY, minHeightDp = 38) {
+                    sendCoachMessage(q, list)
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = GlassUi.dp(this@MainActivity, 3)
+                    marginEnd = GlassUi.dp(this@MainActivity, 3)
+                }
+            )
+        }
+        card.addView(chips)
+
+        val input = EditText(this).apply {
+            hint = "سوالت رو بنویس..."
+            textSize = 14f
+            setTextColor(tokens.textPrimary)
+            setHintTextColor(tokens.textMuted)
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            maxLines = 4
+            val pad = GlassUi.dp(context, 12)
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable().apply {
+                setColor(tokens.badgeFill)
+                cornerRadius = GlassUi.dpF(context, 12f)
+                setStroke(maxOf(1, GlassUi.dp(context, 1)), tokens.badgeBorder)
+            }
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(0, GlassUi.dp(context, 10), 0, 0)
+        }
+        row.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(
+            GlassUi.glassButton(this, tokens, "ارسال", ButtonStyle.PRIMARY, minHeightDp = 44) {
+                val t = input.text.toString()
+                input.setText("")
+                sendCoachMessage(t, list)
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = GlassUi.dp(this@MainActivity, 8)
+            }
+        )
+        card.addView(row)
+        contentContainer.addView(card)
+
+        val tools = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        tools.addView(
+            GlassUi.glassButton(this, tokens, "پاک کردن گفتگو", ButtonStyle.SECONDARY, minHeightDp = 40) {
+                coachMessages.clear()
+                coachCfg.saveMessages(coachMessages)
+                renderActiveScreen(false)
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = GlassUi.dp(this@MainActivity, 4)
+            }
+        )
+        tools.addView(
+            GlassUi.glassButton(this, tokens, "تنظیمات اتصال", ButtonStyle.SECONDARY, minHeightDp = 40) {
+                showCoachConfig = !showCoachConfig
+                renderActiveScreen(false)
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = GlassUi.dp(this@MainActivity, 4)
+            }
+        )
+        contentContainer.addView(tools)
+    }
 
     private fun buildSettingsScreen() {
         // 1. Dedicated Theme Selection Section
