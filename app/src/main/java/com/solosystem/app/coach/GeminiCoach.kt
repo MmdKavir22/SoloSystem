@@ -27,6 +27,9 @@ class CoachConfig(context: Context) {
         get() = prefs.getString("model", "gemini-2.5-flash") ?: "gemini-2.5-flash"
         set(v) { prefs.edit().putString("model", v.trim().ifEmpty { "gemini-2.5-flash" }).apply() }
 
+    fun saved(key: String): String = prefs.getString("saved_$key", "") ?: ""
+    fun save(key: String, value: String) { prefs.edit().putString("saved_$key", value).apply() }
+
     fun isReady(): Boolean = workerUrl.startsWith("http") && token.isNotBlank()
 
     fun loadMessages(): MutableList<ChatMsg> {

@@ -23,6 +23,7 @@ import com.solosystem.app.coach.ChatMsg
 import com.solosystem.app.coach.CoachConfig
 import com.solosystem.app.coach.GeminiClient
 import com.solosystem.app.data.GameRepository
+import com.solosystem.app.profile.UserProfile
 import com.solosystem.app.theme.AppThemeId
 import com.solosystem.app.theme.AppThemeTokens
 import com.solosystem.app.theme.ThemeCatalog
@@ -42,7 +43,7 @@ class MainActivity : Activity() {
     private companion object {
         const val TAB_OVERVIEW = "overview"
         const val TAB_QUESTS = "quests"
-        const val TAB_STATS = "stats"
+        const val TAB_NUTRI = "nutrition"
         const val TAB_COACH = "coach"
         const val TAB_SETTINGS = "settings"
         const val STATE_SELECTED_TAB = "selected_tab"
@@ -78,12 +79,31 @@ class MainActivity : Activity() {
     private var coachBusy = false
     private var showCoachConfig = false
 
+    private lateinit var profile: UserProfile
+    private var onboardStep = 0
+    private var editingProfile = false
+    private var aiBusy = false
+    private var workoutNote = ""
+
+    private class ProfileDraft(
+        var name: String = "", var gender: String = "m", var age: String = "",
+        var h: String = "", var w: String = "", var activity: String = "mid",
+        var goal: String = "keep", var place: String = "home"
+    )
+    private var draft = ProfileDraft()
+    private var draftReady = false
+    private var edName: EditText? = null
+    private var edAge: EditText? = null
+    private var edH: EditText? = null
+    private var edW: EditText? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         selectedTab = savedInstanceState?.getString(STATE_SELECTED_TAB) ?: TAB_OVERVIEW
         repo = GameRepository(this)
         coachCfg = CoachConfig(this)
+        profile = UserProfile(this)
         coachMessages = coachCfg.loadMessages()
         currentThemeId = ThemeManager.getThemeId(this)
         tokens = ThemeCatalog.get(currentThemeId)
@@ -142,6 +162,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        captureDraft()
         if (::backdropView.isInitialized) {
             backdropView.pauseEffects()
         }
@@ -334,6 +355,10 @@ class MainActivity : Activity() {
     }
 
     private fun renderAll(animateContent: Boolean) {
+        if (!profile.onboarded || editingProfile) {
+            renderOnboarding()
+            return
+        }
         renderTopBar()
         renderBottomDock()
         renderActiveScreen(animateContent)
@@ -420,7 +445,7 @@ class MainActivity : Activity() {
 
     private fun screenTitleFa(tab: String): String = when (tab) {
         TAB_QUESTS -> "مأموریت‌های روزانه"
-        TAB_STATS -> "ویژگی‌های بازیکن"
+        TAB_NUTRI -> "کالری و تغذیه"
         TAB_COACH -> "مربی هوشمند"
         TAB_SETTINGS -> "تنظیمات و ظاهر"
         else -> "پنل وضعیت بازیکن"
@@ -454,7 +479,7 @@ class MainActivity : Activity() {
         val tabs = listOf(
             Triple(TAB_OVERVIEW, "نمای کلی", GlassIconType.OVERVIEW),
             Triple(TAB_QUESTS, "مأموریت‌ها", GlassIconType.QUESTS),
-            Triple(TAB_STATS, "وضعیت", GlassIconType.STATS),
+            Triple(TAB_NUTRI, "کالری", GlassIconType.STREAK_FLAME),
             Triple(TAB_COACH, "مربی", GlassIconType.BOLT),
             Triple(TAB_SETTINGS, "تنظیمات", GlassIconType.SETTINGS)
         )
@@ -528,7 +553,7 @@ class MainActivity : Activity() {
 
         when (selectedTab) {
             TAB_QUESTS -> buildQuestsScreen()
-            TAB_STATS -> buildStatsScreen()
+            TAB_NUTRI -> buildNutritionScreen()
             TAB_COACH -> buildCoachScreen()
             TAB_SETTINGS -> buildSettingsScreen()
             else -> buildOverviewScreen()
@@ -618,38 +643,6 @@ class MainActivity : Activity() {
         val xpFraction = repo.xp().toFloat() / repo.xpNeeded().coerceAtLeast(1)
         hero.addView(progressBar(xpFraction, isSuccess = false, heightDp = 9))
 
-        // Free points footer chip
-        val pts = repo.points()
-        val ptsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, GlassUi.dp(context, 10), 0, 0)
-            if (pts > 0) {
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { selectTab(TAB_STATS) }
-            }
-        }
-        ptsRow.addView(
-            tv(
-                if (pts > 0) "$pts امتیاز آزاد برای ارتقای ویژگی‌ها آماده است"
-                else "همه امتیازهای آزاد خرج شده‌اند",
-                11.5f,
-                if (pts > 0) tokens.accentPrimary else tokens.textMuted,
-                bold = pts > 0
-            ),
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        )
-        if (pts > 0) {
-            ptsRow.addView(GlassUi.pillBadge(
-                context = this,
-                text = "ارتقا",
-                textColor = tokens.accentPrimary,
-                fillColor = tokens.accentSoftBg,
-                borderColor = tokens.accentSoftBorder
-            ))
-        }
-        hero.addView(ptsRow)
         contentContainer.addView(hero)
 
         // 2x2 Metrics Grid
@@ -660,7 +653,7 @@ class MainActivity : Activity() {
         )
         addMetricRow(
             metricCard("Completed", repo.totalCompleted().toString(), GlassIconType.CHECK_CIRCLE, tokens.success, tokens.successSoftBg, tokens.successSoftBorder),
-            metricCard("Free Points", repo.points().toString(), GlassIconType.DIAMOND, tokens.accentSecondary, tokens.accentSoftBg, tokens.accentSoftBorder)
+            metricCard("BMI", if (profile.hasBody()) String.format(java.util.Locale.US, "%.1f", profile.bmi()) else "—", GlassIconType.DIAMOND, tokens.accentSecondary, tokens.accentSoftBg, tokens.accentSoftBorder)
         )
 
         // Today's Quests Summary Card
@@ -900,6 +893,8 @@ class MainActivity : Activity() {
         if (repo.hasPenalty()) {
             contentContainer.addView(penaltyCard("دیروز مأموریت کامل نشد؛ ۳۰ XP کسر و Streak صفر شد."))
         }
+
+        buildWorkoutAiCard()
     }
 
     private fun handleQuestProgress(quest: com.solosystem.app.data.Quest, amount: Float) {
@@ -909,7 +904,7 @@ class MainActivity : Activity() {
             if (result.leveledUp) {
                 showThemedDialog(
                     title = "ارتقای سطح!",
-                    message = "تبریک! تمام مأموریت‌های روزانه کامل شدند و الان سطح ${result.newLevel} (رتبه ${repo.rank()}-RANK) هستی. امتیازهای آزاد جدید به حسابت اضافه شد.",
+                    message = "تبریک! تمام مأموریت‌های روزانه کامل شدند و الان سطح ${result.newLevel} (رتبه ${repo.rank()}-RANK) هستی.",
                     positiveText = "ادامه",
                     icon = GlassIconType.XP_STAR
                 )
@@ -925,118 +920,413 @@ class MainActivity : Activity() {
         }
     }
 
-    // ---------- Screen 3: Player Attributes (Stats) ----------
+    // ---------- Screen 4: Settings (Theme Switcher + Visual Performance + Updater) ----------
 
-    private fun buildStatsScreen() {
-        contentContainer.addView(sectionHeader("PLAYER ATTRIBUTES", "امتیازهای آزاد را برای ارتقای توانایی‌ها خرج کن"))
 
-        val freePts = repo.points()
 
-        // Free Points Hero Card
-        val pointsCard = GlassUi.glassCard(this, tokens, elevated = true)
-        val topRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        topRow.addView(
-            GlassUi.iconContainer(
-                context = this,
-                iconType = GlassIconType.DIAMOND,
-                iconColor = tokens.accentPrimary,
-                bgColor = tokens.accentSoftBg,
-                borderColor = tokens.accentSoftBorder,
-                boxSizeDp = 44,
-                iconSizeDp = 22
-            ).apply {
-                layoutParams = LinearLayout.LayoutParams(GlassUi.dp(context, 44), GlassUi.dp(context, 44)).apply {
-                    marginEnd = GlassUi.dp(context, 14)
+    // ---------- Onboarding / Profile ----------
+
+    private fun normNum(s: String): String {
+        val sb = StringBuilder()
+        for (c in s.trim()) {
+            sb.append(
+                when (c) {
+                    in '۰'..'۹' -> '0' + (c - '۰')
+                    in '٠'..'٩' -> '0' + (c - '٠')
+                    '٫', ',', '،', '/' -> '.'
+                    else -> c
                 }
+            )
+        }
+        return sb.toString()
+    }
+
+    private fun plain(t: String): String = t
+        .replace("**", "").replace("__", "")
+        .replace(Regex("(?m)^#+\\s*"), "")
+        .replace(Regex("(?m)^\\s*[*]\\s+"), "• ")
+
+    private fun captureDraft() {
+        edName?.let { draft.name = it.text.toString() }
+        edAge?.let { draft.age = it.text.toString() }
+        edH?.let { draft.h = it.text.toString() }
+        edW?.let { draft.w = it.text.toString() }
+    }
+
+    private fun renderOnboarding() {
+        topBarContainer.removeAllViews()
+        bottomDockContainer.removeAllViews()
+        contentContainer.removeAllViews()
+        updateButtonView = null
+        updateProgressBar = null
+        updateStatusLabel = null
+        if (!profile.onboarded && onboardStep == 0) buildWelcomeScreen() else buildProfileForm()
+        scrollView.post { scrollView.scrollTo(0, 0) }
+    }
+
+    private fun buildWelcomeScreen() {
+        contentContainer.addView(sectionHeader("SYSTEM", ""))
+        val card = GlassUi.glassCard(this, tokens, elevated = true, cornerDp = tokens.heroCornerDp)
+        val pad = GlassUi.dp(this, 22)
+        card.setPadding(pad, pad, pad, pad)
+        card.addView(tv("[ سیستم ]", 13f, tokens.textEyebrow, bold = true))
+        card.addView(tv("به Solo System خوش اومدی", 24f, tokens.textPrimary, bold = true).apply {
+            setPadding(0, GlassUi.dp(context, 8), 0, GlassUi.dp(context, 8))
+        })
+        card.addView(
+            tv(
+                "بازیکن جدید شناسایی شد. برای اینکه مأموریت‌ها، کالری و تمرین‌ها مخصوص خودت باشن، چند تا مشخصات ساده لازم دارم: سن، قد، وزن و هدفت.\n\nاین اطلاعات فقط روی گوشی خودت می‌مونه.",
+                14f, tokens.textSecondary
+            ).apply { setLineSpacing(0f, 1.25f) }
+        )
+        card.addView(
+            GlassUi.glassButton(this, tokens, "شروع", ButtonStyle.PRIMARY) {
+                onboardStep = 1
+                renderOnboarding()
+            }.apply {
+                (layoutParams as? LinearLayout.LayoutParams)?.topMargin = GlassUi.dp(context, 18)
             }
         )
-        val ptsCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        ptsCol.addView(tv("امتیازهای آزاد", 12f, tokens.textMuted, bold = true))
-        ptsCol.addView(tv("$freePts PTS", 28f, tokens.accentPrimary, bold = true))
-        topRow.addView(ptsCol)
-        pointsCard.addView(topRow)
+        contentContainer.addView(card)
+    }
 
-        if (freePts == 0) {
-            pointsCard.addView(
-                tv(
-                    "با تکمیل مأموریت‌های روزانه و ارتقای سطح، در هر سطح ۳ امتیاز آزاد دریافت می‌کنی.",
-                    12f,
-                    tokens.textSecondary
-                ).apply {
-                    setPadding(0, GlassUi.dp(context, 10), 0, 0)
-                }
-            )
-        }
-        contentContainer.addView(pointsCard)
-
-        // Attribute Cards
-        val maxStat = repo.attributes.maxOf { repo.statValue(it.key) }.coerceAtLeast(20)
-        for (attr in repo.attributes) {
-            val value = repo.statValue(attr.key)
-            val card = GlassUi.glassCard(this, tokens)
-
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+    private fun profileEdit(hint: String, initial: String, mode: Int): EditText {
+        return EditText(this).apply {
+            setText(initial)
+            this.hint = hint
+            textSize = 14f
+            setTextColor(tokens.textPrimary)
+            setHintTextColor(tokens.textMuted)
+            setSingleLine(true)
+            inputType = when (mode) {
+                1 -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                2 -> InputType.TYPE_CLASS_NUMBER
+                else -> InputType.TYPE_CLASS_TEXT
             }
-
-            val labelCol = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+            val pad = GlassUi.dp(context, 12)
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable().apply {
+                setColor(tokens.badgeFill)
+                cornerRadius = GlassUi.dpF(context, 12f)
+                setStroke(maxOf(1, GlassUi.dp(context, 1)), tokens.badgeBorder)
             }
-            labelCol.addView(tv(attr.titleFa, 15.5f, tokens.textPrimary, bold = true))
-            labelCol.addView(tv(attr.code, 11f, tokens.textEyebrow, bold = true))
-            row.addView(labelCol)
-
-            row.addView(
-                tv(value.toString(), 24f, tokens.accentPrimary, bold = true).apply {
-                    setPadding(GlassUi.dp(context, 12), 0, GlassUi.dp(context, 12), 0)
-                }
-            )
-
-            if (freePts > 0) {
-                row.addView(
-                    GlassUi.glassButton(
-                        context = this,
-                        tokens = tokens,
-                        label = "+1",
-                        style = ButtonStyle.PRIMARY,
-                        minHeightDp = 40
-                    ) {
-                        if (repo.addStat(attr.key)) {
-                            renderAll(animateContent = false)
-                        }
-                    },
-                    LinearLayout.LayoutParams(
-                        GlassUi.dp(this, 68),
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    )
-                )
-            }
-            card.addView(row)
-
-            card.addView(
-                progressBar(value.toFloat() / maxStat.toFloat(), isSuccess = false, heightDp = 6).apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        GlassUi.dp(context, 6)
-                    ).apply {
-                        topMargin = GlassUi.dp(context, 12)
-                    }
-                }
-            )
-            contentContainer.addView(card)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = GlassUi.dp(context, 10) }
         }
     }
 
-    // ---------- Screen 4: Settings (Theme Switcher + Visual Performance + Updater) ----------
+    private fun fieldLabel(text: String): TextView = tv(text, 12f, tokens.textSecondary, bold = true).apply {
+        setPadding(0, GlassUi.dp(context, 4), 0, GlassUi.dp(context, 6))
+    }
 
+    private fun choiceRow(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = GlassUi.dp(context, 10) }
+        }
+        for ((key, label) in options) {
+            row.addView(
+                GlassUi.glassButton(
+                    this, tokens, label,
+                    if (key == selected) ButtonStyle.PRIMARY else ButtonStyle.SECONDARY,
+                    minHeightDp = 42
+                ) { onSelect(key) },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = GlassUi.dp(this@MainActivity, 3)
+                    marginEnd = GlassUi.dp(this@MainActivity, 3)
+                }
+            )
+        }
+        return row
+    }
+
+    private fun buildProfileForm() {
+        if (!draftReady) {
+            draft = ProfileDraft(
+                name = profile.name, gender = profile.gender,
+                age = if (profile.age > 0) profile.age.toString() else "",
+                h = if (profile.heightCm > 0) profile.num(profile.heightCm) else "",
+                w = if (profile.weightKg > 0) profile.num(profile.weightKg) else "",
+                activity = profile.activity, goal = profile.goal, place = profile.place
+            )
+            draftReady = true
+        }
+        contentContainer.addView(sectionHeader("PLAYER SETUP", "مشخصاتت رو وارد کن تا برنامه مخصوص خودت ساخته بشه"))
+        val card = GlassUi.glassCard(this, tokens, elevated = true)
+
+        card.addView(fieldLabel("اسم (اختیاری)"))
+        edName = profileEdit("مثلاً سینا", draft.name, 0).also { card.addView(it) }
+        card.addView(fieldLabel("سن"))
+        edAge = profileEdit("مثلاً 25", draft.age, 2).also { card.addView(it) }
+        card.addView(fieldLabel("قد (سانتی‌متر)"))
+        edH = profileEdit("مثلاً 175", draft.h, 1).also { card.addView(it) }
+        card.addView(fieldLabel("وزن (کیلوگرم)"))
+        edW = profileEdit("مثلاً 70", draft.w, 1).also { card.addView(it) }
+
+        card.addView(fieldLabel("جنسیت"))
+        card.addView(choiceRow(listOf("m" to "آقا", "f" to "خانم"), draft.gender) {
+            captureDraft(); draft.gender = it; renderOnboarding()
+        })
+        card.addView(fieldLabel("سطح فعالیت روزانه"))
+        card.addView(choiceRow(listOf("low" to "کم‌تحرک", "mid" to "متوسط", "high" to "فعال"), draft.activity) {
+            captureDraft(); draft.activity = it; renderOnboarding()
+        })
+        card.addView(fieldLabel("هدف"))
+        card.addView(choiceRow(listOf("lose" to "کاهش وزن", "keep" to "حفظ وزن", "gain" to "افزایش وزن"), draft.goal) {
+            captureDraft(); draft.goal = it; renderOnboarding()
+        })
+        card.addView(fieldLabel("محل تمرین"))
+        card.addView(choiceRow(listOf("home" to "خانه", "outdoor" to "بیرون", "gym" to "باشگاه"), draft.place) {
+            captureDraft(); draft.place = it; renderOnboarding()
+        })
+
+        card.addView(
+            GlassUi.glassButton(this, tokens, if (profile.onboarded) "ذخیره" else "ذخیره و شروع", ButtonStyle.SUCCESS) {
+                saveProfileDraft()
+            }
+        )
+        if (editingProfile) {
+            card.addView(
+                GlassUi.glassButton(this, tokens, "انصراف", ButtonStyle.SECONDARY) {
+                    captureDraft()
+                    editingProfile = false
+                    draftReady = false
+                    edName = null; edAge = null; edH = null; edW = null
+                    renderAll(false)
+                }.apply {
+                    (layoutParams as? LinearLayout.LayoutParams)?.topMargin = GlassUi.dp(context, 8)
+                }
+            )
+        }
+        contentContainer.addView(card)
+    }
+
+    private fun profileError(msg: String) {
+        bannerController.show(
+            tokens = tokens, title = "مشخصات ناقصه", message = msg,
+            icon = GlassIconType.WARNING, isWarning = true
+        )
+    }
+
+    private fun saveProfileDraft() {
+        captureDraft()
+        val age = normNum(draft.age).toIntOrNull()
+        val h = normNum(draft.h).toFloatOrNull()
+        val w = normNum(draft.w).toFloatOrNull()
+        if (age == null || age !in 10..90) return profileError("سن باید بین ۱۰ تا ۹۰ باشه")
+        if (h == null || h < 100f || h > 250f) return profileError("قد رو به سانتی‌متر وارد کن (بین ۱۰۰ تا ۲۵۰)")
+        if (w == null || w < 25f || w > 300f) return profileError("وزن رو به کیلوگرم وارد کن (بین ۲۵ تا ۳۰۰)")
+        profile.name = draft.name.trim()
+        profile.gender = draft.gender
+        profile.age = age
+        profile.heightCm = h
+        profile.weightKg = w
+        profile.activity = draft.activity
+        profile.goal = draft.goal
+        profile.place = draft.place
+        profile.onboarded = true
+        editingProfile = false
+        draftReady = false
+        edName = null; edAge = null; edH = null; edW = null
+        renderAll(false)
+    }
+
+    // ---------- Shared AI helpers ----------
+
+    private fun aiResultView(key: String): TextView {
+        val saved = coachCfg.saved(key)
+        return TextView(this).apply {
+            text = saved
+            visibility = if (saved.isEmpty()) View.GONE else View.VISIBLE
+            textSize = 14f
+            setTextColor(tokens.textPrimary)
+            setTextIsSelectable(true)
+            setLineSpacing(0f, 1.2f)
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+            val pad = GlassUi.dp(context, 14)
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable().apply {
+                setColor(tokens.badgeFill)
+                cornerRadius = GlassUi.dpF(context, 14f)
+                setStroke(maxOf(1, GlassUi.dp(context, 1)), tokens.badgeBorder)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = GlassUi.dp(context, 12) }
+        }
+    }
+
+    private fun runAi(system: String, prompt: String, key: String, out: TextView) {
+        if (!coachCfg.isReady()) {
+            bannerController.show(
+                tokens = tokens,
+                title = "اتصال تنظیم نشده",
+                message = "اول از تب «مربی» آدرس Worker و توکن رو وارد کن",
+                icon = GlassIconType.WARNING,
+                isWarning = true
+            )
+            return
+        }
+        if (aiBusy) return
+        aiBusy = true
+        out.visibility = View.VISIBLE
+        out.text = "در حال فکر کردن..."
+        GeminiClient.ask(coachCfg, system, listOf(ChatMsg(true, prompt))) { reply, error ->
+            aiBusy = false
+            if (reply != null) {
+                val t = plain(reply)
+                coachCfg.save(key, t)
+                out.text = t
+            } else {
+                val old = coachCfg.saved(key)
+                out.text = old
+                out.visibility = if (old.isEmpty()) View.GONE else View.VISIBLE
+                if (!isFinishing) {
+                    bannerController.show(
+                        tokens = tokens, title = "خطا", message = error ?: "نامشخص",
+                        icon = GlassIconType.WARNING, isWarning = true
+                    )
+                }
+            }
+        }
+    }
+
+    private val aiStyleRules =
+        "فارسی، ساده و کوتاه جواب بده. از مارک‌داون (ستاره، #، جدول) استفاده نکن؛ برای لیست از خط تیره یا شماره استفاده کن. " +
+            "مشاوره‌ی پزشکی نده؛ اگه بیماری خاص، بارداری، دیابت یا درد/آسیب مطرح بود، توصیه کن با پزشک مشورت کنه. " +
+            "برای زیر ۱۸ سال هیچ رژیم کاهش وزن یا کم‌کردن شدید کالری پیشنهاد نده."
+
+    // ---------- Screen: Calories & Nutrition ----------
+
+    private fun softMetric(label: String, value: String, icon: GlassIconType, color: Int): LinearLayout =
+        metricCard(label, value, icon, color, ColorUtils.setAlphaComponent(color, 30), ColorUtils.setAlphaComponent(color, 80))
+
+    private fun buildNutritionScreen() {
+        contentContainer.addView(sectionHeader("CALORIES & BODY", "محاسبه بر اساس قد، وزن و هدف خودت"))
+
+        if (!profile.hasBody()) {
+            contentContainer.addView(
+                GlassUi.glassButton(this, tokens, "وارد کردن مشخصات", ButtonStyle.PRIMARY) {
+                    editingProfile = true; onboardStep = 1; renderAll(false)
+                }
+            )
+            return
+        }
+
+        val (lo, hi) = profile.idealRangeKg()
+        val bmiCard = GlassUi.glassCard(this, tokens, elevated = true)
+        bmiCard.addView(tv("BMI", 10.5f, tokens.textEyebrow, bold = true))
+        bmiCard.addView(
+            tv(String.format(java.util.Locale.US, "%.1f  —  %s", profile.bmi(), profile.bmiLabel()), 24f, tokens.textPrimary, bold = true).apply {
+                setPadding(0, GlassUi.dp(context, 4), 0, GlassUi.dp(context, 4))
+            }
+        )
+        bmiCard.addView(tv("قد ${profile.num(profile.heightCm)} cm  |  وزن ${profile.num(profile.weightKg)} kg  |  وزن مناسب حدود $lo تا $hi کیلو", 12f, tokens.textSecondary))
+        contentContainer.addView(bmiCard)
+
+        addMetricRow(
+            softMetric("Daily Target", "${profile.targetCalories()} kcal", GlassIconType.STREAK_FLAME, tokens.streakColor),
+            softMetric("Maintenance", "${profile.tdee()} kcal", GlassIconType.BOLT, tokens.accentPrimary)
+        )
+        addMetricRow(
+            softMetric("Protein", "${profile.proteinGrams()} g", GlassIconType.XP_STAR, tokens.accentSecondary),
+            softMetric("Water", "${profile.waterLiters()} L", GlassIconType.CHECK_CIRCLE, tokens.success)
+        )
+        contentContainer.addView(
+            tv(
+                "BMR شما ${profile.bmr()} کالری است (انرژی پایه‌ی بدن در استراحت). هدف: ${profile.goalFa()}. اعداد تقریبی هستن و جایگزین نظر پزشک یا متخصص تغذیه نیستن.",
+                11.5f, tokens.textMuted
+            ).apply { setPadding(GlassUi.dp(context, 4), 0, GlassUi.dp(context, 4), GlassUi.dp(context, 10)) }
+        )
+        contentContainer.addView(
+            GlassUi.glassButton(this, tokens, "ویرایش مشخصات", ButtonStyle.SECONDARY, minHeightDp = 42) {
+                editingProfile = true; onboardStep = 1; draftReady = false; renderAll(false)
+            }
+        )
+
+        // AI food advice
+        contentContainer.addView(sectionHeader("AI NUTRITION", "غذا و کالری مناسب تمرین، با هوش مصنوعی"))
+        val card = GlassUi.glassCard(this, tokens)
+        val out = aiResultView("nutri")
+
+        val system = "تو متخصص تغذیه‌ی ورزشی داخل یک برنامه‌ی تمرینی هستی. غذاهای ایرانی و در دسترس پیشنهاد بده و کالری تقریبی هر مورد رو با عدد بگو. " +
+            aiStyleRules + " مشخصات کاربر: ${profile.summary()}"
+
+        val quick = listOf(
+            "قبل تمرین" to "قبل از تمرینم چی بخورم؟ ۳ گزینه‌ی ساده با کالری تقریبی و اینکه چند دقیقه قبل تمرین بخورم",
+            "بعد تمرین" to "بعد از تمرین چی بخورم تا ریکاوری و عضله‌سازی خوب باشه؟ ۳ گزینه با کالری و پروتئین تقریبی",
+            "برنامه امروز" to "یه برنامه‌ی غذایی یک‌روزه (صبحانه، ناهار، شام، میان‌وعده) نزدیک به کالری هدفم بده و کالری هر وعده رو بنویس"
+        )
+        val chips = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        for ((label, q) in quick) {
+            chips.addView(
+                GlassUi.glassButton(this, tokens, label, ButtonStyle.PRIMARY, minHeightDp = 42) {
+                    runAi(system, q, "nutri", out)
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = GlassUi.dp(this@MainActivity, 3)
+                    marginEnd = GlassUi.dp(this@MainActivity, 3)
+                }
+            )
+        }
+        card.addView(chips)
+
+        val input = profileEdit("سوالت درباره‌ی غذا یا کالری...", "", 0).apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = GlassUi.dp(context, 12)
+        }
+        card.addView(input)
+        card.addView(
+            GlassUi.glassButton(this, tokens, "بپرس", ButtonStyle.SECONDARY, minHeightDp = 42) {
+                val q = input.text.toString().trim()
+                if (q.isNotEmpty()) runAi(system, q, "nutri", out)
+            }
+        )
+        card.addView(out)
+        contentContainer.addView(card)
+    }
+
+    // ---------- AI workout suggestions (inside Quests screen) ----------
+
+    private fun buildWorkoutAiCard() {
+        contentContainer.addView(sectionHeader("AI WORKOUT", "بگو کجا تمرین می‌کنی تا مربی حرکت‌های مناسب بده"))
+        val card = GlassUi.glassCard(this, tokens)
+        val out = aiResultView("workout")
+        val note = profileEdit("توضیح اختیاری: مثلاً ۲۰ دقیقه، تمرین شکم، بدون وسیله", workoutNote, 0)
+
+        card.addView(fieldLabel("محل تمرین"))
+        card.addView(choiceRow(listOf("home" to "خانه", "outdoor" to "بیرون", "gym" to "باشگاه"), profile.place) {
+            workoutNote = note.text.toString()
+            profile.place = it
+            renderActiveScreen(false)
+        })
+        card.addView(note)
+
+        val system = "تو مربی بدنسازی و ورزش داخل یک برنامه‌ی تمرینی هستی. حرکت‌های ایمن و مناسب سطح کاربر پیشنهاد بده؛ " +
+            "اگه خانه است بدون وسیله، اگه بیرون است حرکت‌های فضای باز مثل دویدن، پیاده‌روی تند، پله، پارک و نرده، و اگه باشگاه است حرکت با دستگاه و وزنه. " +
+            "برای هر حرکت اسم، تعداد ست و تکرار (یا زمان) و یک نکته‌ی فرم بگو. گرم‌کردن و سردکردن کوتاه رو هم بنویس. " +
+            aiStyleRules + " سطح بازی: ${repo.level()}. مشخصات کاربر: ${profile.summary()}"
+
+        card.addView(
+            GlassUi.glassButton(this, tokens, "پیشنهاد تمرین", ButtonStyle.PRIMARY, minHeightDp = 44) {
+                workoutNote = note.text.toString()
+                val extra = if (workoutNote.isBlank()) "" else " توضیح کاربر: $workoutNote."
+                runAi(system, "یه تمرین برای امروز در محل «${profile.placeFa()}» بده.$extra", "workout", out)
+            }
+        )
+        card.addView(out)
+        contentContainer.addView(card)
+    }
 
     // ---------- Screen: AI Coach (Gemini via Cloudflare Worker) ----------
 
@@ -1044,7 +1334,6 @@ class MainActivity : Activity() {
         if (v % 1f == 0f) v.toInt().toString() else String.format(java.util.Locale.US, "%.1f", v)
 
     private fun coachSystemPrompt(): String {
-        val stats = repo.attributes.joinToString("، ") { "${it.titleFa}(${it.code})=${repo.statValue(it.key)}" }
         val quests = repo.quests().joinToString("؛ ") {
             "${it.title}: ${fmtNum(repo.questProgress(it.key))} از ${fmtNum(it.target)} ${it.unit}"
         }
@@ -1053,7 +1342,7 @@ class MainActivity : Activity() {
             "فقط درباره‌ی ورزش، تمرین، تغذیه‌ی عمومی، ریکاوری و انگیزه کمک کن. " +
             "مشاوره‌ی پزشکی نده؛ اگه کسی از درد شدید، سرگیجه یا آسیب گفت، بگو تمرین رو قطع کنه و به پزشک مراجعه کنه. " +
             "اطلاعات بازیکن: سطح ${repo.level()}، رتبه ${repo.rank()}، XP ${repo.xp()}/${repo.xpNeeded()}، " +
-            "روزهای پشت سر هم ${repo.streak()}. ویژگی‌ها: $stats. مأموریت امروز: $quests."
+            "روزهای پشت سر هم ${repo.streak()}. مأموریت امروز: $quests. مشخصات بازیکن: ${profile.summary()}"
     }
 
     private fun styledEdit(hint: String, initial: String, secret: Boolean = false): EditText {
@@ -1146,7 +1435,7 @@ class MainActivity : Activity() {
             coachBusy = false
             list.removeView(typing)
             if (reply != null) {
-                val m = ChatMsg(false, reply)
+                val m = ChatMsg(false, plain(reply))
                 coachMessages.add(m)
                 coachCfg.saveMessages(coachMessages)
                 list.addView(coachBubble(m))
