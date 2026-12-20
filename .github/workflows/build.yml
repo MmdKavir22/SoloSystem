@@ -65,10 +65,11 @@ jobs:
         run: |
           # Fail fast with the exact missing names instead of a confusing Gradle error later.
           MISSING=""
-          [ -z "$KS_B64" ]    && MISSING="$MISSING ANDROID_KEYSTORE_B64"
-          [ -z "$KS_PW" ]     && MISSING="$MISSING ANDROID_KEYSTORE_PASSWORD"
-          [ -z "$KS_ALIAS" ]  && MISSING="$MISSING ANDROID_KEY_ALIAS"
-          [ -z "$KS_KEY_PW" ] && MISSING="$MISSING ANDROID_KEY_PASSWORD"
+          check() { [ -n "$1" ] || MISSING="$MISSING $2"; }
+          check "$KS_B64"   ANDROID_KEYSTORE_B64
+          check "$KS_PW"    ANDROID_KEYSTORE_PASSWORD
+          check "$KS_ALIAS" ANDROID_KEY_ALIAS
+          check "$KS_KEY_PW" ANDROID_KEY_PASSWORD
           if [ -n "$MISSING" ]; then
             echo "::error::Missing secret(s):$MISSING — add them in Settings -> Secrets and variables -> Actions."
             exit 1
