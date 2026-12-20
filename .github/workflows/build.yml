@@ -46,7 +46,7 @@ jobs:
         run: |
           gradle assembleRelease assembleDebug \
             -PappVersion="$VERSION" \
-            -PappCode="${{ github.run_number }}" \
+            -PappCode="$(date +%s)" \
             -PrepoSlug="${{ github.repository }}"
           mv app/build/outputs/apk/release/app-release.apk SoloSystem-v$VERSION.apk
           mv app/build/outputs/apk/debug/app-debug.apk SoloSystem-v$VERSION-debug.apk
