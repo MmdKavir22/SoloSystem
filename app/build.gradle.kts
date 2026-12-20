@@ -12,7 +12,7 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.solosystem.app"
+        applicationId = "com.solosystem.hunter"
         minSdk = 24
         targetSdk = 34
         versionCode = appCode
