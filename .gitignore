@@ -10,8 +10,13 @@ captures/
 *.apk
 *.aab
 
-# The decoded keystore is regenerated from release.jks.b64 / the ANDROID_KEYSTORE_B64 secret.
+# The decoded keystore is regenerated from the ANDROID_KEYSTORE_B64 secret (CI) or the
+# secure backup in F:\devtools\keys (local). Never committed.
 app/release.jks
+app/release.jks.b64
+
+# Signing credentials (untracked): passwords + alias read by app/build.gradle.kts.
+app/keystore.properties
 
 # Local-only artifacts: old signing key backup and Claude's intermediate patch files.
 OLD-key-backup-*.jks

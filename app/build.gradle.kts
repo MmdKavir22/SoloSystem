@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -13,9 +15,25 @@ val appCode: Int = (project.findProperty("appCode") as String?)?.toIntOrNull()
     ?: (System.currentTimeMillis() / 1000L).toInt()
 val repoSlug = (project.findProperty("repoSlug") as String?) ?: "USERNAME/REPO"
 
-// Treat unset AND blank env vars as "missing" (GitHub Actions exports an empty string for a missing secret).
-fun envOr(name: String, default: String): String =
-    System.getenv(name)?.takeIf { it.isNotBlank() } ?: default
+// Signing credentials live OUTSIDE tracked source: an untracked app/keystore.properties
+// locally, or environment variables (GitHub Actions secrets) in CI. No plaintext password
+// is committed anywhere. Properties first, env vars second, clear failure otherwise.
+val signingProps = Properties()
+val signingPropsFile = file("keystore.properties")
+if (signingPropsFile.exists()) {
+    signingPropsFile.inputStream().use { signingProps.load(it) }
+}
+
+fun signingCredential(propertyName: String, envName: String): String {
+    val fromFile = signingProps.getProperty(propertyName)
+    if (!fromFile.isNullOrBlank()) return fromFile.trim()
+    val fromEnv = System.getenv(envName)
+    if (!fromEnv.isNullOrBlank()) return fromEnv.trim()
+    error(
+        "Signing '$propertyName' not found. Add it to app/keystore.properties (untracked) " +
+            "or export the $envName environment variable."
+    )
+}
 
 android {
     namespace = "com.solosystem.app"
@@ -39,15 +57,15 @@ android {
             val ks = file("release.jks")
             if (!ks.exists()) {
                 logger.warn(
-                    "WARNING: app/release.jks is missing, APK signing will fail. Create it with:\n" +
-                        "  base64 --decode app/release.jks.b64 > app/release.jks"
+                    "WARNING: app/release.jks is missing, APK signing will fail. Restore it from the " +
+                        "secure backup (F:\\devtools\\keys) or let CI decode ANDROID_KEYSTORE_B64."
                 )
             }
             storeFile = ks
             storeType = "pkcs12"
-            storePassword = envOr("ANDROID_KEYSTORE_PASSWORD", "solosystem123")
-            keyAlias = envOr("ANDROID_KEY_ALIAS", "solo")
-            keyPassword = envOr("ANDROID_KEY_PASSWORD", "solosystem123")
+            keyAlias = signingCredential("keyAlias", "ANDROID_KEY_ALIAS")
+            storePassword = signingCredential("storePassword", "ANDROID_KEYSTORE_PASSWORD")
+            keyPassword = signingCredential("keyPassword", "ANDROID_KEY_PASSWORD")
         }
     }
 
