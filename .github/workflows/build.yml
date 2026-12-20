@@ -56,6 +56,25 @@ jobs:
           fi
           echo "VERSION=$VERSION" >> $GITHUB_ENV
 
+      - name: Verify signing secrets present
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KS_KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          # Fail fast with the exact missing names instead of a confusing Gradle error later.
+          MISSING=""
+          [ -z "$KS_B64" ]    && MISSING="$MISSING ANDROID_KEYSTORE_B64"
+          [ -z "$KS_PW" ]     && MISSING="$MISSING ANDROID_KEYSTORE_PASSWORD"
+          [ -z "$KS_ALIAS" ]  && MISSING="$MISSING ANDROID_KEY_ALIAS"
+          [ -z "$KS_KEY_PW" ] && MISSING="$MISSING ANDROID_KEY_PASSWORD"
+          if [ -n "$MISSING" ]; then
+            echo "::error::Missing secret(s):$MISSING — add them in Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          echo "All four signing secrets are present."
+
       - name: Decode signing key
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
