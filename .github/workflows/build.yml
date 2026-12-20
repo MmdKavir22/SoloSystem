@@ -23,7 +23,8 @@ env:
   # If a build is signed with any other key, Android refuses to install it over the existing app
   # ("App not installed"), so the workflow fails instead of publishing an un-updatable APK.
   # Change this value ONLY if you deliberately rotate the key (users must then uninstall once).
-  EXPECTED_CERT_SHA256: d75e46d833a4d46324bb61c2868ae620afa4246669f245dad4e87823180c6983
+  # v2 key (rotated 2026-12-20): old publicly-exposed keystore replaced; no end-user installs existed.
+  EXPECTED_CERT_SHA256: ca08c67f9091889b2188d2896dc1146e24d76b909d730ba9a5df7d6c0dfa8f0c
   APPLICATION_ID: com.solosystem.hunter
 
 jobs:
@@ -59,13 +60,12 @@ jobs:
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: |
-          # Preferred: key stored as a repository secret. Fallback: the committed backup.
-          if [ -n "$KS_B64" ]; then
-            echo "$KS_B64" | base64 --decode > app/release.jks
-          else
-            echo "::warning::ANDROID_KEYSTORE_B64 secret not set, using app/release.jks.b64 from the repository"
-            base64 --decode app/release.jks.b64 > app/release.jks
+          # The keystore lives ONLY in the ANDROID_KEYSTORE_B64 secret (never committed).
+          if [ -z "$KS_B64" ]; then
+            echo "::error::ANDROID_KEYSTORE_B64 secret is not set. Add it in Settings -> Secrets and variables -> Actions."
+            exit 1
           fi
+          echo "$KS_B64" | base64 --decode > app/release.jks
 
       - name: Unit tests
         env:

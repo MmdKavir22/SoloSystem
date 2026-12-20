@@ -24,8 +24,9 @@ CI قبل از انتشار امضای APK را با اثرانگشت مورد �
 پیش‌نیاز: JDK 17 و Android SDK (platform 34 + build-tools).
 
 ```bash
-# یک‌بار (اگر app/release.jks وجود ندارد):
-base64 --decode app/release.jks.b64 > app/release.jks
+# یک‌بار (اگر app/release.jks وجود ندارد) — از بکاپ امن بیرون از ریپو کپی کن:
+#   F:\devtools\keys\solo-release-v2.jks        -> app/release.jks
+#   رمز و alias در app/keystore.properties (این فایل هم commit نمی‌شود)
 
 ./gradlew testDebugUnitTest          # تست‌ها
 ./gradlew assembleRelease            # -> app/build/outputs/apk/release/app-release.apk
@@ -42,20 +43,19 @@ base64 --decode app/release.jks.b64 > app/release.jks
 اندروید فقط وقتی APK جدید را روی نسخهٔ نصب‌شده قبول می‌کند که **با همان کلید** امضا شده و `versionCode` آن **کمتر نشده** باشد.
 در غیر این صورت فقط پیام کلی «App not installed» نشان می‌دهد.
 
-- فقط **یک** کلید وجود دارد: `app/release.jks.b64` (PKCS12، alias `solo`). فایل `app/release.jks` همان محتوای decode‌شده است.
-- اثرانگشت SHA-256 (باید همیشه همین باشد):
-  `D7:5E:46:D8:33:A4:D4:63:24:BB:61:C2:86:8A:E6:20:AF:A4:24:66:69:F2:45:DA:D4:E8:78:23:18:0C:69:83`
+- فقط **یک** کلید وجود دارد (نسخهٔ v2، چرخش‌شده ۲۰۲۶-۱۲-۲۰): PKCS12 با alias `solo`. فایل کلید **داخل ریپو نیست** — بکاپ امن: `F:\devtools\keys\solo-release-v2.jks` (به‌همراه `.b64`).
+- اثرانگشت SHA-256 کلید فعلی (باید همیشه همین باشد):
+  `ca08c67f9091889b2188d2896dc1146e24d76b909d730ba9a5df7d6c0dfa8f0c`
 - Debug و Release عمداً با همین کلید امضا می‌شوند تا روی هم نصب شوند.
 
-### ⚠️ هشدار امنیتی
+### ⚠️ نکتهٔ امنیتی
 
-keystore و رمز آن داخل ریپو است. اگر ریپو عمومی است، هر کسی می‌تواند APK با همین امضا بسازد.
-راه‌حل اصولی (بدون خراب‌کردن نصب‌های فعلی، باید توسط مالک پروژه انجام شود):
+کلید امضا و رمزهایش **هیچ‌کدام commit نمی‌شوند**:
 
-1. `ANDROID_KEYSTORE_B64`، `ANDROID_KEYSTORE_PASSWORD`، `ANDROID_KEY_ALIAS`، `ANDROID_KEY_PASSWORD` را در **Settings → Secrets → Actions** بگذار (CI خودکار از آن‌ها استفاده می‌کند).
-2. بعد `git rm --cached app/release.jks app/release.jks.b64` و commit (فایل‌ها را جای امن نگه دار).
+1. در CI: چهار secret در **Settings → Secrets and variables → Actions** برای هر دو ریپو (fork و upstream): `ANDROID_KEYSTORE_B64`، `ANDROID_KEYSTORE_PASSWORD`، `ANDROID_KEY_ALIAS`، `ANDROID_KEY_PASSWORD`. بدون اینها Build عمداً شکست می‌خورد.
+2. به‌صورت محلی: `app/release.jks` + `app/keystore.properties` (هر دو در `.gitignore`).
 
-تعویض خود کلید باعث می‌شود همهٔ کاربران فعلی مجبور شوند یک‌بار برنامه را حذف و دوباره نصب کنند (و پیشرفت بازی پاک می‌شود)، پس فقط آگاهانه انجامش بده و `EXPECTED_CERT_SHA256` در `build.yml` را هم عوض کن.
+تعویض خود کلید باعث می‌شود نصب‌های فعلی یک‌بار حذف و دوباره نصب شوند (پیشرفت بازی پاک می‌شود). چرخش v2 قبل از توزیع به کاربران انجام شد، پس هیچ نصب قدیمی وجود ندارد.
 
 ## عیب‌یابی «برنامه نصب نمی‌شود»
 
