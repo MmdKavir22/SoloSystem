@@ -87,6 +87,15 @@ jobs:
           fi
           echo "$KS_B64" | base64 --decode > app/release.jks
 
+      - name: Download pose model (MediaPipe Pose Landmarker lite)
+        run: |
+          mkdir -p app/src/main/assets
+          curl -fL --retry 3 --retry-delay 5 \
+            -o app/src/main/assets/pose_landmarker_lite.task \
+            https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task
+          ls -l app/src/main/assets
+          test -s app/src/main/assets/pose_landmarker_lite.task
+
       - name: Unit tests
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}

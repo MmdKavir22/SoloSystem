@@ -22,3 +22,6 @@ app/keystore.properties
 OLD-key-backup-*.jks
 changes.patch
 step1-data-layer.patch
+
+# Pose model is downloaded by CI (and by you for local builds); see README.
+app/src/main/assets/pose_landmarker_lite.task

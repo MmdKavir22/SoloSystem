@@ -99,3 +99,17 @@ app/src/main/java/com/solosystem/app/
   updater/               بروزرسانی از GitHub Releases + اعتبارسنجی APK
   theme/ , ui/           تم‌ها و کامپوننت‌های شیشه‌ای
 ```
+
+
+## شمارش تکرار با دوربین (روی خود گوشی)
+
+مسیر کار: دوربین (CameraX) ← تشخیص نقاط بدن (MediaPipe Pose Landmarker، آفلاین) ← تحلیل زاویه ← ماشین حالت ← رابط.
+هیچ تصویری ذخیره یا آپلود نمی‌شود و Gemini در شمارش نقشی ندارد.
+
+- تمرین‌های پشتیبانی‌شده: دراز و نشست (`situp`)، اسکات (`squat`)، شنا (`pushup`). دویدن با دوربین شمرده نمی‌شود.
+- مدل `pose_landmarker_lite.task` را CI موقع بیلد دانلود می‌کند. برای بیلد محلی این فایل را در `app/src/main/assets/` بگذار:
+  `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task`
+- کد: `app/src/main/java/com/solosystem/app/tracking/` و `TrackingActivity.kt`. تست‌ها: `app/src/test/.../tracking/`.
+- افزودن تمرین جدید: یک `ExerciseConfig` در `ExerciseCatalog` بساز (سه نقطه‌ی مفصل برای هر طرف بدن، زاویه‌ی شروع و اوج،
+  و `met`)، آن را به `all` اضافه کن، و کلید همان تمرین باید در `GameRepository.quests()` وجود داشته باشد.
+- آستانه‌ها نقطه‌ی شروع هستند و باید روی گوشی واقعی کالیبره شوند (زاویه‌ی دوربین و قد افراد فرق دارد).

@@ -46,7 +46,13 @@ android {
         versionCode = appCode
         versionName = appVersion
         buildConfigField("String", "REPO", "\"$repoSlug\"")
+
+        // MediaPipe ships native libraries; keep only the ABIs real phones use to limit APK size.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
+
+    // The pose model must not be compressed inside the APK.
+    androidResources { noCompress += listOf("task", "tflite") }
 
     buildFeatures { buildConfig = true }
 
@@ -91,6 +97,14 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.activity:activity:1.9.3")
+
+    // Local camera + pose tracking (all processing on-device)
+    implementation("androidx.camera:camera-core:1.3.4")
+    implementation("androidx.camera:camera-camera2:1.3.4")
+    implementation("androidx.camera:camera-lifecycle:1.3.4")
+    implementation("androidx.camera:camera-view:1.3.4")
+    implementation("com.google.mediapipe:tasks-vision:0.10.14")
 
     testImplementation("junit:junit:4.13.2")
 }

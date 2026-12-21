@@ -28,6 +28,7 @@ import com.solosystem.app.theme.AppThemeId
 import com.solosystem.app.theme.AppThemeTokens
 import com.solosystem.app.theme.ThemeCatalog
 import com.solosystem.app.theme.ThemeManager
+import com.solosystem.app.tracking.ExerciseCatalog
 import com.solosystem.app.ui.ButtonStyle
 import com.solosystem.app.ui.GlassBackdropView
 import com.solosystem.app.ui.GlassBannerController
@@ -878,6 +879,23 @@ class MainActivity : Activity() {
                     }
                 )
                 card.addView(actions)
+                if (ExerciseCatalog.isSupported(q.key)) {
+                    card.addView(
+                        GlassUi.glassButton(
+                            context = this,
+                            tokens = tokens,
+                            label = "شمارش با دوربین",
+                            style = ButtonStyle.SECONDARY,
+                            minHeightDp = 42
+                        ) {
+                            startActivity(TrackingActivity.intent(this@MainActivity, q.key))
+                        },
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = GlassUi.dp(this@MainActivity, 8) }
+                    )
+                }
             } else if (isQDone) {
                 val doneRow = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
