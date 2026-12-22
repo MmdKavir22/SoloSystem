@@ -42,6 +42,7 @@ class RepStateMachineTest {
         m.update(100f, 600); m.update(80f, 900)
         m.update(100f, 1000) // leaves the peak zone...
         m.update(80f, 1100)  // ...and falls back to the peak
+        m.update(120f, 1500) // leaves the peak zone again (one phase change per update)
         m.update(150f, 1900)
         assertEquals(1, m.repetitions)
     }
@@ -73,7 +74,7 @@ class RepStateMachineTest {
     @Test fun trackingLossResetsPhaseButKeepsCount() {
         val m = RepStateMachine(cfg)
         m.update(150f, 0); m.update(150f, 500)
-        m.update(100f, 600); m.update(80f, 900); m.update(150f, 1700)
+        m.update(100f, 600); m.update(80f, 900); m.update(120f, 1200); m.update(150f, 1700)
         assertEquals(1, m.repetitions)
         m.update(100f, 1800)
         m.onTrackingLost()
@@ -84,7 +85,8 @@ class RepStateMachineTest {
     @Test fun resetClearsCount() {
         val m = RepStateMachine(cfg)
         m.update(150f, 0); m.update(150f, 500)
-        m.update(100f, 600); m.update(80f, 900); m.update(150f, 1700)
+        m.update(100f, 600); m.update(80f, 900); m.update(120f, 1200); m.update(150f, 1700)
+        assertEquals(1, m.repetitions)
         m.resetAll()
         assertEquals(0, m.repetitions)
         assertEquals(Phase.WAITING_START, m.phase)
